@@ -1,18 +1,18 @@
 /* eslint-disable react-native/no-inline-styles */
 import React, { useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, SafeAreaView } from 'react-native';
-import axios from 'axios';
+import { StyleSheet, Text, View, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, Alert, SafeAreaView, Platform } from 'react-native';
 
 // Change this based on your device/emulator
-// 10.0.2.2 for Android Emulator, localhost for iOS simulator
-const API_URL = 'http://10.0.2.2:3000';
+// 10.0.2.2 for Android Emulator, localhost for iOS simulator/Web
+const API_URL = Platform.OS === 'android' ? 'http://10.0.2.2:3000' : 'http://localhost:3000';
 
 export default function App() {
   const [city, setCity] = useState('');
   const [weather, setWeather] = useState(null);
   const [forecast, setForecast] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState('Home');
 
   const fetchWeather = async () => {
     if (!city.trim()) {
@@ -27,12 +27,16 @@ export default function App() {
     try {
       // Parallel requests
       const [weatherRes, forecastRes] = await Promise.all([
-        axios.get(`${API_URL}/weather/current?city=${city}`),
-        axios.get(`${API_URL}/weather/forecast?city=${city}`)
+        fetch(`${API_URL}/weather/current?city=${encodeURIComponent(city)}`),
+        fetch(`${API_URL}/weather/forecast?city=${encodeURIComponent(city)}`)
       ]);
-
-      setWeather(weatherRes.data);
-      setForecast(forecastRes.data);
+      if (!weatherRes.ok || !forecastRes.ok) {
+        throw new Error('Request failed');
+      }
+      const weatherData = await weatherRes.json();
+      const forecastData = await forecastRes.json();
+      setWeather(weatherData);
+      setForecast(forecastData);
     } catch (error) {
       console.error(error);
       Alert.alert('Error', 'Failed to fetch weather data. Please check the city name or server connection.');
@@ -45,50 +49,66 @@ export default function App() {
     <SafeAreaView style={styles.container}>
       <StatusBar style="auto" />
       <View style={styles.content}>
-        <Text style={styles.title}>Weather App</Text>
+        <Text style={styles.title}>☁️ Weather App</Text>
 
-        <View style={styles.searchContainer}>
+        <View style={styles.searchStack}>
           <TextInput
-            style={styles.input}
+            style={styles.inputFull}
             placeholder="Enter city name"
             value={city}
             onChangeText={setCity}
             returnKeyType="search"
             onSubmitEditing={fetchWeather}
           />
-          <TouchableOpacity style={styles.button} onPress={fetchWeather}>
-            <Text style={styles.buttonText}>Search</Text>
+          <TouchableOpacity style={styles.buttonFull} onPress={fetchWeather}>
+            <Text style={styles.buttonText}>Get Weather</Text>
           </TouchableOpacity>
         </View>
 
-        {loading && <ActivityIndicator size="large" color="#0000ff" style={styles.loader} />}
+        {loading && <ActivityIndicator size="large" color="#007AFF" style={styles.loader} />}
 
-        <ScrollView style={styles.resultsContainer} showsVerticalScrollIndicator={false}>
-          {weather && (
-            <View style={styles.weatherCard}>
-              <Text style={styles.cityName}>{weather.city}</Text>
-              <Text style={styles.temperature}>{Math.round(weather.temperature)}°C</Text>
-              <Text style={styles.description}>{weather.description}</Text>
-              <View style={styles.detailsRow}>
-                <Text style={styles.detailText}>Humidity: {weather.humidity}%</Text>
-                <Text style={styles.detailText}>Wind: {weather.windSpeed} m/s</Text>
+        {activeTab === 'Home' && (
+          <ScrollView style={styles.resultsContainer} showsVerticalScrollIndicator={false}>
+            {weather && (
+              <View style={styles.weatherCard}>
+                <Text style={styles.cityName}>{(weather.city || '').toLowerCase()}</Text>
+                <Text style={styles.temperature}>{Math.round(weather.temperature)}°C</Text>
               </View>
-            </View>
-          )}
+            )}
 
-          {forecast && (
-            <View style={styles.forecastSection}>
-              <Text style={styles.sectionTitle}>5-Day Forecast</Text>
-              {forecast.forecast.map((item, index) => (
-                <View key={index} style={styles.forecastItem}>
-                  <Text style={styles.forecastDate}>{new Date(item.date).toLocaleDateString()}</Text>
-                  <Text style={styles.forecastTemp}>{Math.round(item.temperature)}°C</Text>
-                  <Text style={styles.forecastDesc}>{item.description}</Text>
-                </View>
-              ))}
-            </View>
-          )}
-        </ScrollView>
+            {forecast && (
+              <View style={styles.forecastSection}>
+                {forecast.forecast.map((item, index) => (
+                  <View key={index} style={styles.forecastItem}>
+                    <Text style={styles.forecastDate}>{new Date(item.date).toISOString()}</Text>
+                    <Text style={styles.forecastTemp}>{Math.round(item.temperature)}°C</Text>
+                  </View>
+                ))}
+              </View>
+            )}
+          </ScrollView>
+        )}
+
+        {activeTab === 'Explore' && (
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontSize: 16, color: '#555' }}>Explore coming soon</Text>
+          </View>
+        )}
+      </View>
+
+      <View style={styles.bottomBar}>
+        <TouchableOpacity
+          style={[styles.tabItem, activeTab === 'Home' && styles.tabActive]}
+          onPress={() => setActiveTab('Home')}
+        >
+          <Text style={[styles.tabLabel, activeTab === 'Home' && styles.tabLabelActive]}>Home</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tabItem, activeTab === 'Explore' && styles.tabActive]}
+          onPress={() => setActiveTab('Explore')}
+        >
+          <Text style={[styles.tabLabel, activeTab === 'Explore' && styles.tabLabelActive]}>Explore</Text>
+        </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
@@ -98,7 +118,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#f5f5f5',
-    paddingTop: 50, // For safer area on android potentially
+    paddingTop: Platform.OS === 'android' ? 50 : 0,
   },
   content: {
     padding: 20,
@@ -111,27 +131,24 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: '#333',
   },
-  searchContainer: {
-    flexDirection: 'row',
+  searchStack: {
+    gap: 12,
     marginBottom: 20,
   },
-  input: {
-    flex: 1,
+  inputFull: {
     height: 50,
     backgroundColor: '#fff',
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 15,
     fontSize: 16,
-    borderWidth: 1,
-    borderColor: '#ddd',
-    marginRight: 10,
+    borderWidth: 2,
+    borderColor: '#f0a040',
   },
-  button: {
+  buttonFull: {
     backgroundColor: '#007AFF',
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    borderRadius: 8,
+    borderRadius: 10,
     height: 50,
   },
   buttonText: {
@@ -161,40 +178,16 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
   cityName: {
-    fontSize: 24,
-    fontWeight: 'bold',
+    fontSize: 22,
+    fontWeight: '600',
     marginBottom: 5,
     color: '#333',
   },
   temperature: {
-    fontSize: 48,
+    fontSize: 44,
     fontWeight: 'bold',
     color: '#007AFF',
     marginBottom: 5,
-  },
-  description: {
-    fontSize: 18,
-    color: '#666',
-    textTransform: 'capitalize',
-    marginBottom: 15,
-  },
-  detailsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    width: '100%',
-    borderTopWidth: 1,
-    borderTopColor: '#eee',
-    paddingTop: 15,
-  },
-  detailText: {
-    fontSize: 14,
-    color: '#555',
-  },
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginBottom: 15,
-    color: '#333',
   },
   forecastSection: {
     marginBottom: 20,
@@ -229,11 +222,28 @@ const styles = StyleSheet.create({
     width: 60,
     textAlign: 'center',
   },
-  forecastDesc: {
-    fontSize: 14,
-    color: '#666',
+  bottomBar: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    borderTopColor: '#eee',
+    backgroundColor: '#111',
+    paddingBottom: Platform.OS === 'android' ? 8 : 16,
+    paddingTop: 8,
+  },
+  tabItem: {
     flex: 1,
-    textAlign: 'right',
-    textTransform: 'capitalize',
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+  tabLabel: {
+    color: '#aaa',
+    fontSize: 12,
+  },
+  tabActive: {
+    backgroundColor: '#0e0e0e',
+  },
+  tabLabelActive: {
+    color: '#fff',
+    fontWeight: '600',
   },
 });

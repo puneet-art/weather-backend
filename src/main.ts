@@ -7,4 +7,4 @@ async function bootstrap() {
   // Listen on 0.0.0.0 to be accessible from other devices/emulators
   await app.listen(Number(process.env.PORT) || 3000, '0.0.0.0');
 }
-bootstrap();
+void bootstrap();

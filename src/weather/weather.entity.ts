@@ -10,7 +10,6 @@ export class Weather {
   city: string;
 
   @Column({ type: 'jsonb' })
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data: any;
 
   @Index()

@@ -1,0 +1,33 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Nest: Debug",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["start:debug"],
+      "console": "integratedTerminal",
+      "autoAttachChildProcesses": true
+    },
+    {
+      "name": "Mobile: Expo Start",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/mobile",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["start"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Mobile: Expo Web",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/mobile",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["web"],
+      "console": "integratedTerminal"
+    }
+  ]
+}

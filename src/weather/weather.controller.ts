@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await */
 import { Controller, Get, Query, BadRequestException } from '@nestjs/common';
 import { WeatherService } from './weather.service';
 
