@@ -12,5 +12,7 @@ model Weather {
   city        String
   temperature Float
   description String
+  humidity    Int
+  windSpeed   Float
   createdAt   DateTime @default(now())
 }

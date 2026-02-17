@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+
 type CurrentWeatherResponse = {
   name: string;
   main: { temp: number; humidity: number };
@@ -16,74 +18,94 @@ type ForecastResponse = {
 
 @Injectable()
 export class WeatherService {
-  private mockCurrent(city: string) {
-    return {
-      city,
-      temperature: 25,
-      description: 'clear sky',
-      humidity: 40,
-      windSpeed: 2,
-    };
-  }
+  private readonly logger = new Logger(WeatherService.name);
 
-  private mockForecast(city: string) {
-    const forecast = Array.from({ length: 5 }).map((_, i) => {
-      const d = new Date();
-      d.setDate(d.getDate() + i);
-      return {
-        date: d.toISOString(),
-        temperature: 24 + i,
-        description: i % 2 === 0 ? 'clear sky' : 'clouds',
-      };
-    });
-    return { city, forecast };
-  }
+  constructor(private prisma: PrismaService) { }
 
   async getCurrentWeather(city: string) {
-    try {
-      const apiKey = process.env.WEATHER_API_KEY;
-      if (!apiKey) {
-        return this.mockCurrent(city);
-      }
+    // Check database first
+    const existingWeather = await this.prisma.weather.findFirst({
+      where: {
+        city: {
+          equals: city,
+          mode: 'insensitive',
+        },
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
 
-      const response = await fetch(
-        `https://api.openweathermap.org/data/2.5/weather?q=${city}&appid=${apiKey}&units=metric`,
-      );
-
-      if (!response.ok) {
-        return this.mockCurrent(city);
-      }
-
-      const data = (await response.json()) as CurrentWeatherResponse;
-
+    if (existingWeather) {
+      this.logger.log(`Found cached weather data for ${city}`);
       return {
+        city: existingWeather.city,
+        temperature: existingWeather.temperature,
+        description: existingWeather.description,
+        humidity: existingWeather.humidity,
+        windSpeed: existingWeather.windSpeed,
+      };
+    }
+
+    const apiKey = process.env.WEATHER_API_KEY;
+    if (!apiKey) {
+      throw new Error('API Key not found');
+    }
+
+    try {
+      const { default: ky } = await import('ky');
+      const data = await ky
+        .get('https://api.openweathermap.org/data/2.5/weather', {
+          searchParams: {
+            q: city,
+            appid: apiKey,
+            units: 'metric',
+          },
+        })
+        .json<CurrentWeatherResponse>();
+
+      const weatherData = {
         city: data.name,
         temperature: data.main.temp,
         description: data.weather[0]?.description ?? '',
         humidity: data.main.humidity,
         windSpeed: data.wind.speed,
       };
-    } catch {
-      return this.mockCurrent(city);
+
+      // Save to database
+      await this.prisma.weather.create({
+        data: weatherData,
+      });
+      this.logger.log(`Weather data saved for ${city}`);
+
+      return weatherData;
+    } catch (error: any) {
+      if (error.response?.status === 404) {
+        this.logger.warn(`City ${city} not found`);
+        throw new NotFoundException(`City ${city} not found`);
+      }
+      this.logger.error(`Failed to retrieve weather data for ${city}: ${error.message}`);
+      throw error;
     }
   }
 
   async getForecast(city: string) {
+    const apiKey = process.env.WEATHER_API_KEY;
+    if (!apiKey) {
+      throw new Error('API Key not found');
+    }
+
     try {
-      const apiKey = process.env.WEATHER_API_KEY;
-      if (!apiKey) {
-        return this.mockForecast(city);
-      }
-
-      const response = await fetch(
-        `https://api.openweathermap.org/data/2.5/forecast?q=${city}&appid=${apiKey}&units=metric`,
-      );
-
-      if (!response.ok) {
-        return this.mockForecast(city);
-      }
-
-      const data = (await response.json()) as ForecastResponse;
+      const { default: ky } = await import('ky');
+      const data = await ky
+        .get('https://api.openweathermap.org/data/2.5/forecast', {
+          searchParams: {
+            q: city,
+            appid: apiKey,
+            units: 'metric',
+          },
+        })
+        .json<ForecastResponse>();
 
       const forecast = data.list
         .filter((_, index) => index % 8 === 0)
@@ -97,8 +119,13 @@ export class WeatherService {
         city: data.city.name,
         forecast,
       };
-    } catch {
-      return this.mockForecast(city);
+    } catch (error: any) {
+      if (error.response?.status === 404) {
+        this.logger.warn(`Forecast for city ${city} not found`);
+        throw new NotFoundException(`Forecast for city ${city} not found`);
+      }
+      this.logger.error(`Failed to retrieve forecast for ${city}: ${error.message}`);
+      throw error;
     }
   }
 }
