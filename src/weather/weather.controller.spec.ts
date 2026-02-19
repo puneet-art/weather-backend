@@ -4,6 +4,7 @@ import { WeatherService } from './weather.service';
 
 describe('WeatherController', () => {
   let controller: WeatherController;
+  let service: WeatherService;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -13,13 +14,13 @@ describe('WeatherController', () => {
           provide: WeatherService,
           useValue: {
             getCurrentWeather: jest.fn(),
-            getForecast: jest.fn(),
           },
         },
       ],
     }).compile();
 
     controller = module.get<WeatherController>(WeatherController);
+    service = module.get<WeatherService>(WeatherService);
   });
 
   it('should be defined', () => {

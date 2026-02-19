@@ -1,5 +1,15 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Inject } from '@nestjs/common';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import type { Cache } from 'cache-manager';
 import { PrismaService } from '../prisma/prisma.service';
+
+type WeatherData = {
+  city: string;
+  temperature: number;
+  description: string;
+  humidity: number;
+  windSpeed: number;
+};
 
 type CurrentWeatherResponse = {
   name: string;
@@ -7,6 +17,7 @@ type CurrentWeatherResponse = {
   weather: { description: string }[];
   wind: { speed: number };
 };
+
 type ForecastResponse = {
   city: { name: string };
   list: Array<{
@@ -19,52 +30,51 @@ type ForecastResponse = {
 @Injectable()
 export class WeatherService {
   private readonly logger = new Logger(WeatherService.name);
+  private readonly TTL = 3 * 60 * 60 * 1000; // 3 hours
 
-  constructor(private prisma: PrismaService) { }
+  constructor(
+    @Inject(CACHE_MANAGER) private cacheManager: Cache,
+    private prisma: PrismaService,
+  ) { }
 
-  async getCurrentWeather(city: string) {
-    // Check database first
-    const existingWeather = await this.prisma.weather.findFirst({
-      where: {
-        city: {
-          equals: city,
-          mode: 'insensitive',
+  private async logAction(city: string, action: string, details?: string) {
+    try {
+      await this.prisma.weatherLog.create({
+        data: {
+          city,
+          action,
+          details,
         },
-      },
-      orderBy: {
-        createdAt: 'desc',
-      },
-    });
+      });
+      this.logger.debug(`[DB LOG] ${action} for ${city}`);
+    } catch (error) {
+      this.logger.error(`Failed to log action to DB: ${error.message}`);
+    }
+  }
 
-    if (existingWeather) {
-      this.logger.log(`Found cached weather data for ${city}`);
-      return {
-        city: existingWeather.city,
-        temperature: existingWeather.temperature,
-        description: existingWeather.description,
-        humidity: existingWeather.humidity,
-        windSpeed: existingWeather.windSpeed,
-      };
+  async getCurrentWeather(city: string): Promise<WeatherData> {
+    const cacheKey = `weather:current:${city.toLowerCase()}`;
+
+    const cachedData = await this.cacheManager.get<WeatherData>(cacheKey);
+    if (cachedData) {
+      this.logger.log(`[CACHE HIT] Current weather for: ${city}`);
+      await this.logAction(city, 'CACHE_USE', 'Returned data from cache');
+      return cachedData;
     }
 
     const apiKey = process.env.WEATHER_API_KEY;
-    if (!apiKey) {
-      throw new Error('API Key not found');
-    }
+    if (!apiKey) throw new Error('API Key not found');
 
     try {
+      this.logger.log(`[API CALL] Fetching fresh current weather for: ${city}`);
       const { default: ky } = await import('ky');
       const data = await ky
         .get('https://api.openweathermap.org/data/2.5/weather', {
-          searchParams: {
-            q: city,
-            appid: apiKey,
-            units: 'metric',
-          },
+          searchParams: { q: city, appid: apiKey, units: 'metric' },
         })
         .json<CurrentWeatherResponse>();
 
-      const weatherData = {
+      const weatherData: WeatherData = {
         city: data.name,
         temperature: data.main.temp,
         description: data.weather[0]?.description ?? '',
@@ -72,42 +82,46 @@ export class WeatherService {
         windSpeed: data.wind.speed,
       };
 
-      // Save to database
-      await this.prisma.weather.create({
-        data: weatherData,
-      });
-      this.logger.log(`Weather data saved for ${city}`);
+      // Check if previous data exists to log "deletion"
+      const oldData = await this.cacheManager.get(cacheKey);
+      if (oldData) {
+        await this.logAction(city, 'CACHE_DELETE', 'Replacing expired or old cache data');
+      }
+
+      await this.cacheManager.set(cacheKey, weatherData, this.TTL);
+      this.logger.log(`[CACHE SET] Current weather stored for: ${city}`);
+      await this.logAction(city, 'CACHE_ADD', 'Fetched fresh data and added to cache (3h TTL)');
 
       return weatherData;
     } catch (error: any) {
-      if (error.response?.status === 404) {
-        this.logger.warn(`City ${city} not found`);
-        throw new NotFoundException(`City ${city} not found`);
-      }
-      this.logger.error(`Failed to retrieve weather data for ${city}: ${error.message}`);
+      if (error.response?.status === 404) throw new NotFoundException(`City ${city} not found`);
       throw error;
     }
   }
 
   async getForecast(city: string) {
-    const apiKey = process.env.WEATHER_API_KEY;
-    if (!apiKey) {
-      throw new Error('API Key not found');
+    const cacheKey = `weather:forecast:${city.toLowerCase()}`;
+
+    const cachedData = await this.cacheManager.get(cacheKey);
+    if (cachedData) {
+      this.logger.log(`[CACHE HIT] Forecast for: ${city}`);
+      await this.logAction(city, 'CACHE_USE_FORECAST', 'Returned forecast from cache');
+      return cachedData;
     }
 
+    const apiKey = process.env.WEATHER_API_KEY;
+    if (!apiKey) throw new Error('API Key not found');
+
     try {
+      this.logger.log(`[API CALL] Fetching fresh forecast for: ${city}`);
       const { default: ky } = await import('ky');
       const data = await ky
         .get('https://api.openweathermap.org/data/2.5/forecast', {
-          searchParams: {
-            q: city,
-            appid: apiKey,
-            units: 'metric',
-          },
+          searchParams: { q: city, appid: apiKey, units: 'metric' },
         })
         .json<ForecastResponse>();
 
-      const forecast = data.list
+      const forecastList = data.list
         .filter((_, index) => index % 8 === 0)
         .map((item) => ({
           date: item.dt_txt,
@@ -115,17 +129,51 @@ export class WeatherService {
           description: item.weather[0]?.description ?? '',
         }));
 
-      return {
+      const forecastData = {
         city: data.city.name,
-        forecast,
+        forecast: forecastList,
       };
-    } catch (error: any) {
-      if (error.response?.status === 404) {
-        this.logger.warn(`Forecast for city ${city} not found`);
-        throw new NotFoundException(`Forecast for city ${city} not found`);
+
+      const oldData = await this.cacheManager.get(cacheKey);
+      if (oldData) {
+        await this.logAction(city, 'CACHE_DELETE_FORECAST', 'Replacing old forecast data');
       }
-      this.logger.error(`Failed to retrieve forecast for ${city}: ${error.message}`);
+
+      await this.cacheManager.set(cacheKey, forecastData, this.TTL);
+      this.logger.log(`[CACHE SET] Forecast stored for: ${city}`);
+      await this.logAction(city, 'CACHE_ADD_FORECAST', 'Fetched fresh forecast and added to cache (3h TTL)');
+
+      return forecastData;
+    } catch (error: any) {
+      if (error.response?.status === 404) throw new NotFoundException(`Forecast for city ${city} not found`);
       throw error;
     }
+  }
+
+  async getLogs() {
+    return this.prisma.weatherLog.findMany({
+      orderBy: { timestamp: 'desc' },
+      take: 50,
+    });
+  }
+
+  async deleteCache(city: string) {
+    const currentKey = `weather:current:${city.toLowerCase()}`;
+    const forecastKey = `weather:forecast:${city.toLowerCase()}`;
+
+    await this.cacheManager.del(currentKey);
+    await this.cacheManager.del(forecastKey);
+
+    await this.logAction(city, 'MANUAL_DELETE', 'Cache manually cleared by user');
+    return { message: `Cache cleared for ${city}` };
+  }
+
+  async getCache() {
+    const keys = await (this.cacheManager as any).store.keys();
+    const cacheMap = {};
+    for (const key of keys) {
+      cacheMap[key] = await this.cacheManager.get(key);
+    }
+    return cacheMap;
   }
 }

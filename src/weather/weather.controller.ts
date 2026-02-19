@@ -1,9 +1,11 @@
-import { Controller, Get, Query, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Query, BadRequestException, Logger, Delete } from '@nestjs/common';
 import { WeatherService } from './weather.service';
 
 @Controller('weather')
 export class WeatherController {
-  constructor(private readonly weatherService: WeatherService) {}
+  private readonly logger = new Logger(WeatherController.name);
+
+  constructor(private readonly weatherService: WeatherService) { }
 
   @Get('current')
   async getCurrent(@Query('city') city: string) {
@@ -20,4 +22,6 @@ export class WeatherController {
     }
     return this.weatherService.getForecast(city);
   }
+
 }
+

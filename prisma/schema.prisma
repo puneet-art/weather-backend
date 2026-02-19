@@ -3,16 +3,14 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider = "sqlite"
+  url      = "file:./dev.db"
 }
 
-model Weather {
-  id          String   @id @default(uuid())
-  city        String
-  temperature Float
-  description String
-  humidity    Int
-  windSpeed   Float
-  createdAt   DateTime @default(now())
+model WeatherLog {
+  id        Int      @id @default(autoincrement())
+  city      String
+  action    String
+  timestamp DateTime @default(now())
+  details   String?
 }
