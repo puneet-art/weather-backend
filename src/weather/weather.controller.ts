@@ -23,5 +23,9 @@ export class WeatherController {
     return this.weatherService.getForecast(city);
   }
 
+  @Get('stats')
+  async getStats() {
+    return this.weatherService.getApiCallCount();
+  }
 }
 

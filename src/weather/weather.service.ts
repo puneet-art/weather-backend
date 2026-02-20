@@ -31,6 +31,7 @@ type ForecastResponse = {
 export class WeatherService {
   private readonly logger = new Logger(WeatherService.name);
   private readonly TTL = 3 * 60 * 60 * 1000; // 3 hours
+  private apiCallCount = 0;
 
   constructor(
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
@@ -66,7 +67,9 @@ export class WeatherService {
     if (!apiKey) throw new Error('API Key not found');
 
     try {
-      this.logger.log(`[API CALL] Fetching fresh current weather for: ${city}`);
+      this.apiCallCount++;
+      this.logger.log(`[API CALL] Fetching fresh current weather for: ${city} (Total API Calls: ${this.apiCallCount})`);
+      await this.logAction(city, 'API_CALL', `Total calls so far: ${this.apiCallCount}`);
       const { default: ky } = await import('ky');
       const data = await ky
         .get('https://api.openweathermap.org/data/2.5/weather', {
@@ -113,7 +116,9 @@ export class WeatherService {
     if (!apiKey) throw new Error('API Key not found');
 
     try {
-      this.logger.log(`[API CALL] Fetching fresh forecast for: ${city}`);
+      this.apiCallCount++;
+      this.logger.log(`[API CALL] Fetching fresh forecast for: ${city} (Total API Calls: ${this.apiCallCount})`);
+      await this.logAction(city, 'API_CALL', `Total calls so far: ${this.apiCallCount}`);
       const { default: ky } = await import('ky');
       const data = await ky
         .get('https://api.openweathermap.org/data/2.5/forecast', {
@@ -175,5 +180,9 @@ export class WeatherService {
       cacheMap[key] = await this.cacheManager.get(key);
     }
     return cacheMap;
+  }
+
+  getApiCallCount() {
+    return { totalApiCalls: this.apiCallCount };
   }
 }
